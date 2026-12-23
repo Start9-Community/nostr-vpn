@@ -1,22 +1,28 @@
+import { utils } from '@start9labs/start-sdk'
+import { stopSharingOverMesh } from '../actions/stopSharingOverMesh'
 import { exposures } from '../fileModels/exposures.json'
 import { meshStatus } from '../fileModels/meshStatus.json'
-import { stopSharingOverMesh } from '../actions/stopSharingOverMesh'
+import { magicDnsName, nvpnConfig } from '../fileModels/nvpnConfig.toml'
 import { sdk } from '../sdk'
+import { watchBridgeHost } from '../utils'
 
-// Mirrors the shared set into the StartOS url-v0 table. Init's reactive read does
-// not re-fire on these files, so both actions call this after writing. Kept free
-// of any import from `./register` so they can, without an import cycle.
 export const syncExportedUrls = sdk.plugin.url.setupExportedUrls(
   async ({ effects }) => {
-    // Peers reach this node at its tunnel address; nvpn reports no MagicDNS name
-    // for the node itself.
-    const hostname = (
+    const tunnelIp = (
       await meshStatus.read((s) => s.tunnel_ip).const(effects)
     )?.split('/')[0]
-    if (!hostname) return
+    if (!tunnelIp) return
+    const meshName = utils.once(() =>
+      nvpnConfig.read(magicDnsName).const(effects),
+    )
 
     for (const e of (await exposures.read((x) => x.exposures).const(effects)) ??
       []) {
+      const addr = await watchBridgeHost(effects, e).const()
+      if (!addr) continue
+      const hostname = addr.usesMagicDns ? await meshName() : tunnelIp
+      if (!hostname) continue
+
       await sdk.plugin.url
         .exportUrl(effects, {
           hostnameInfo: {

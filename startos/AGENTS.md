@@ -69,12 +69,10 @@ verified, tried, and decided belongs in the commit message and the PR body.
   network namespace, so an address bind still accepts a packet a mesh peer
   routes to that address, past the proxy's auth.
 
-- **Both share actions must call `syncExportedUrls` after writing.** Init's
-  reactive read of `exposures.json` / `mesh-status.json` does not re-fire the
-  url-v0 export when those files change, so without the explicit call a share
-  only reaches the target service's URL list after the next `package rebuild`.
-  `main`'s own watch on `exposures.json` does fire — the forwarder appearing is
-  not evidence the export did.
+- **Write a file the host watches by renaming it into place.** A shell `>` onto
+  `mesh-status.json` truncates it first, the host reads it empty, and the
+  `FileHelper` watch ends for good, so url-v0 exports go stale until the next
+  `package rebuild`.
 
-- **A share targets the plaintext bridge port.** No certificate names a tunnel
-  address, and the mesh already encrypts end to end.
+- **A share using StartOS's TLS wrapper requires a MagicDNS name.** StartOS
+  registers the exported name on the target's SSL port and issues its certificate.

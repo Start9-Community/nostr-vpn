@@ -1,17 +1,14 @@
-import { exposureId, exposures } from '../fileModels/exposures.json'
+import {
+  exposureId,
+  exposures,
+  type ExposureTarget,
+} from '../fileModels/exposures.json'
+import { magicDnsName, nvpnConfig } from '../fileModels/nvpnConfig.toml'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { syncExportedUrls } from '../plugin/sync'
-import { bridgeHost, findIface, hostFor } from '../utils'
+import { bridgeHost, shareBindingFor, shareSsl } from '../utils'
 
 const { InputSpec, Value } = sdk
-
-type TableMetadata = {
-  packageId: string
-  interfaceId: string
-  hostId: string
-  internalPort: number
-}
 
 export const exposeOverMesh = sdk.Action.withInput(
   'expose-over-mesh',
@@ -27,9 +24,14 @@ export const exposeOverMesh = sdk.Action.withInput(
     visibility: 'hidden',
   }),
 
-  async ({ prefill }) =>
-    InputSpec.of({
-      urlPluginMetadata: Value.hidden<TableMetadata>(),
+  async ({ effects, prefill }) => {
+    const target = (prefill as { urlPluginMetadata?: ExposureTarget } | null)
+      ?.urlPluginMetadata
+    const binding = target ? await shareBindingFor(effects, target) : null
+    const required = target ? shareSsl(target, binding) : null
+
+    return InputSpec.of({
+      urlPluginMetadata: Value.hidden<ExposureTarget>(),
       meshPort: Value.number({
         name: i18n('Port'),
         description: i18n(
@@ -37,8 +39,9 @@ export const exposeOverMesh = sdk.Action.withInput(
         ),
         required: true,
         default:
-          (prefill as { urlPluginMetadata?: TableMetadata } | null)
-            ?.urlPluginMetadata?.internalPort ?? null,
+          (required ? binding?.addSsl?.preferredExternalPort : null) ??
+          target?.internalPort ??
+          null,
         min: 1,
         max: 65535,
         integer: true,
@@ -47,41 +50,54 @@ export const exposeOverMesh = sdk.Action.withInput(
         placeholder: null,
         immutable: false,
       }),
-    }),
+      https: Value.toggle({
+        name: i18n('HTTPS'),
+        description: i18n(
+          'Share at this server’s Nostr VPN name, with a certificate from your server’s Root CA. Your other devices must trust that Root CA. Turn this on for a service that only works over a secure connection.',
+        ),
+        default: false,
+      }),
+    }).filter({ https: required === null }, true)
+  },
 
   async () => null,
 
   async ({ effects, input }) => {
     const target = input.urlPluginMetadata
-    const host = await hostFor(effects, target)
-    if (!findIface(host, target.interfaceId))
-      throw new Error(i18n('That interface no longer exists.'))
+    const binding = await shareBindingFor(effects, target)
+    if (!binding) throw new Error(i18n('That interface no longer exists.'))
 
-    // Raw TCP forwarding preserves whatever the target speaks; prefer its
-    // plaintext bridge port, since no certificate names a mesh address.
-    const ssl = !bridgeHost(host, target.internalPort, false)
-    if (!bridgeHost(host, target.internalPort, ssl))
+    const ssl = shareSsl(target, binding, input.https) ?? false
+    const addr = bridgeHost(binding, ssl)
+    if (!addr)
       throw new Error(i18n('That interface is not reachable from this server.'))
-
-    const current = (await exposures.read((e) => e.exposures).once()) ?? []
-    const id = exposureId(target)
-    if (
-      current.some((e) => e.meshPort === input.meshPort && exposureId(e) !== id)
-    )
+    if (addr.usesMagicDns && !(await nvpnConfig.read(magicDnsName).once()))
       throw new Error(
-        i18n('Port ${port} is already shared over Nostr VPN.', {
-          port: String(input.meshPort),
-        }),
+        i18n(
+          'This server has no Nostr VPN name yet. Start Nostr VPN and ask the network administrator to name this server on the Devices tab.',
+        ),
       )
 
-    await exposures.merge(effects, {
-      exposures: [
-        ...current.filter((e) => exposureId(e) !== id),
-        { ...target, meshPort: input.meshPort, ssl },
-      ],
-    })
+    const id = exposureId(target)
+    await exposures.update(effects, (state) => {
+      const retained = (state?.exposures ?? []).filter(
+        (e) =>
+          exposureId(e) !== id &&
+          (e.packageId !== target.packageId ||
+            e.interfaceId !== target.interfaceId),
+      )
+      if (retained.some((e) => e.meshPort === input.meshPort))
+        throw new Error(
+          i18n('Port ${port} is already shared over Nostr VPN.', {
+            port: String(input.meshPort),
+          }),
+        )
 
-    await syncExportedUrls(effects)
+      return {
+        ...state,
+        exposures: [...retained, { ...target, meshPort: input.meshPort, ssl }],
+      }
+    })
 
     return {
       version: '1' as const,

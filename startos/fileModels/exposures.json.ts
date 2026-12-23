@@ -17,6 +17,10 @@ const shape = z.looseObject({
 })
 
 export type Exposure = z.infer<typeof shape>['exposures'][number]
+export type ExposureTarget = Pick<
+  Exposure,
+  'packageId' | 'hostId' | 'interfaceId' | 'internalPort'
+>
 
 export const exposureId = (e: {
   packageId: string

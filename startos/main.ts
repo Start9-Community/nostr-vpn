@@ -1,17 +1,19 @@
-import { Daemons } from '@start9labs/start-sdk'
+import { Daemons, utils, type T } from '@start9labs/start-sdk'
 import { exposureId, exposures } from './fileModels/exposures.json'
+import { magicDnsName, nvpnConfig } from './fileModels/nvpnConfig.toml'
 import { i18n } from './i18n'
 import { manifest } from './manifest'
 import { sdk } from './sdk'
 import {
-  bridgeHost,
   configPath,
   controlPanelPort,
   dataMount,
-  findControlPanelBackendPort,
-  hostFor,
   meshStatusPath,
+  watchBridgeHost,
 } from './utils'
+
+// IPv4 mesh listeners cannot displace the IPv6 loopback backend.
+const controlPanelBackend = `[::1]:${controlPanelPort}`
 
 const commonEnv = {
   HOME: '/data/home',
@@ -21,13 +23,11 @@ const commonEnv = {
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Nostr VPN'))
+  return sdk.Daemons.dynamic(effects, buildDaemons)
+})
 
-  // Reactive: sharing or unsharing a service rewrites this list, which re-runs
-  // main and rebuilds the forwarder set.
+async function buildDaemons({ effects }: { effects: T.Effects }) {
   const shared = (await exposures.read((e) => e.exposures).const(effects)) ?? []
-  const controlPanelBackendPort = findControlPanelBackendPort(
-    shared.map((e) => e.meshPort),
-  )
 
   const daemonSub = sdk.SubContainer.of(
     effects,
@@ -40,6 +40,14 @@ export const main = sdk.setupMain(async ({ effects }) => {
     { imageId: 'app' },
     dataMount,
     'nostr-vpn-control-panel',
+  )
+  // Kept apart from the control panel, which seeds a missing alias whenever it
+  // starts: a changed share set must not restart it.
+  const sharesSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'app' },
+    null,
+    'nostr-vpn-shares',
   )
 
   let daemons: Daemons<typeof manifest, string> = sdk.Daemons.of(effects)
@@ -85,7 +93,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       command: [
         '/usr/local/bin/nvpn-web',
         '--listen',
-        `127.0.0.1:${controlPanelBackendPort}`,
+        controlPanelBackend,
         '--behind-trusted-proxy',
         '--config',
         configPath,
@@ -99,11 +107,17 @@ export const main = sdk.setupMain(async ({ effects }) => {
     },
     ready: {
       display: null,
-      fn: () =>
-        sdk.healthCheck.checkPortListening(effects, controlPanelBackendPort, {
-          successMessage: i18n('The control panel is ready'),
-          errorMessage: i18n('The control panel is not ready'),
-        }),
+      fn: (signal) =>
+        sdk.healthCheck.checkWebUrl(
+          effects,
+          `http://${controlPanelBackend}/api/health`,
+          {
+            accept: (response) => response.ok,
+            signal,
+            successMessage: i18n('The control panel is ready'),
+            errorMessage: i18n('The control panel is not ready'),
+          },
+        ),
     },
     requires: ['daemon'],
   })
@@ -114,7 +128,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       command: [
         'socat',
         `TCP4-LISTEN:${controlPanelPort},so-bindtodevice=eth0,fork,reuseaddr`,
-        `TCP4:127.0.0.1:${controlPanelBackendPort}`,
+        `TCP6:${controlPanelBackend}`,
       ],
     },
     ready: {
@@ -130,15 +144,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
   // The url-v0 exports need this node's mesh address, which only the daemon
   // knows — and it reports a placeholder until the tunnel settles, so this polls
-  // rather than snapshotting once. Written in place so the host-side FileHelper
-  // watch keeps its inode.
+  // rather than snapshotting once. Renamed into place: a partial read ends the
+  // FileHelper watch that keeps the exports current.
   daemons = daemons.addDaemon('mesh-status' as never, {
     subcontainer: daemonSub,
     exec: {
       command: [
         'sh',
         '-c',
-        `while :; do /usr/local/bin/nvpn status --json --config ${configPath} > ${meshStatusPath} 2>/dev/null || true; sleep 15; done`,
+        `while :; do /usr/local/bin/nvpn status --json --config ${configPath} > ${meshStatusPath}.tmp 2>/dev/null && mv ${meshStatusPath}.tmp ${meshStatusPath}; sleep 15; done`,
       ],
       env: commonEnv,
     },
@@ -149,16 +163,20 @@ export const main = sdk.setupMain(async ({ effects }) => {
     requires: ['daemon'],
   })
 
+  const hasMagicDnsName = utils.once(() =>
+    nvpnConfig.read((config) => !!magicDnsName(config)).const(effects),
+  )
+
   // One forwarder per shared service, bound to the mesh device so the service is
   // reachable from mesh peers and from nowhere else. nvpn tears down and recreates
   // utun100 when the first peer joins, which drops a device-bound socket — so the
   // supervisor re-execs socat whenever the interface index changes.
   for (const e of shared) {
-    const addr = bridgeHost(await hostFor(effects, e), e.internalPort, e.ssl)
-    if (!addr) continue
+    const addr = await watchBridgeHost(effects, e).const()
+    if (!addr || (addr.usesMagicDns && !(await hasMagicDnsName()))) continue
 
     daemons = daemons.addDaemon(`share-${exposureId(e)}` as never, {
-      subcontainer: daemonSub,
+      subcontainer: sharesSub,
       exec: {
         command: [
           'sh',
@@ -167,7 +185,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
             'while :; do',
             '  until [ -e /sys/class/net/utun100 ]; do sleep 1; done',
             '  idx=$(cat /sys/class/net/utun100/ifindex)',
-            `  socat TCP-LISTEN:${e.meshPort},so-bindtodevice=utun100,fork,reuseaddr TCP:${addr.hostname}:${addr.port} &`,
+            `  socat TCP4-LISTEN:${e.meshPort},so-bindtodevice=utun100,fork,reuseaddr TCP4:${addr.hostname}:${addr.port} &`,
             '  sp=$!',
             '  while [ "$(cat /sys/class/net/utun100/ifindex 2>/dev/null)" = "$idx" ]; do sleep 5; done',
             '  kill $sp 2>/dev/null || true',
@@ -189,4 +207,4 @@ export const main = sdk.setupMain(async ({ effects }) => {
   }
 
   return daemons
-})
+}

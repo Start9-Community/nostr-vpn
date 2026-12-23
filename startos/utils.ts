@@ -1,53 +1,77 @@
 import { utils, type T } from '@start9labs/start-sdk'
+import type { Exposure, ExposureTarget } from './fileModels/exposures.json'
 import { sdk } from './sdk'
 
 export const controlPanelPort = 38080
-
-// Loopback sockets conflict with wildcard mesh listeners even when those bind utun100.
-export const findControlPanelBackendPort = (meshPorts: number[]) => {
-  const unavailable = new Set([controlPanelPort, ...meshPorts])
-  for (let port = 65535; port > 0; port--) {
-    if (!unavailable.has(port)) return port
-  }
-  throw new Error('No TCP port is available for the control panel.')
-}
 
 export const controlPanelUsername = 'admin'
 
 export const meshStatusPath = '/data/mesh-status.json'
 
-export const configPath = '/data/config/nvpn/config.toml'
+export const configSubpath = 'config/nvpn/config.toml'
+export const configPath = `/data/${configSubpath}`
 
 export const dataMount = sdk.Mounts.of().mountVolume({
-  volumeId: 'main',
+  volume: sdk.volumes.main,
   subpath: null,
   mountpoint: '/data',
   readonly: false,
 })
 
-export const findIface = (host: utils.FilledHost | null, interfaceId: string) =>
-  Object.values(host?.bindings ?? {})
-    .flatMap((b) => Object.values(b.interfaces))
-    .find((i) => i.id === interfaceId)
-
-/** The IPv4 LXC-bridge `{ hostname, port }` another container reaches this binding at. */
-export const bridgeHost = (
+/** A share applies only to the selected interface on its original binding. */
+const findShareBinding = (
   host: utils.FilledHost | null,
-  internalPort: number,
-  ssl: boolean,
+  target: ExposureTarget,
 ) => {
-  const iface = Object.values(
-    host?.bindings?.[internalPort]?.interfaces ?? {},
-  )[0]
-  return iface
-    ? iface.addressInfo.filter({
-        kind: 'bridge',
-        predicate: (h) => h.metadata.kind === 'ipv4' && h.ssl === ssl,
-      }).hostnames[0]
-    : undefined
+  const binding = host?.bindings[target.internalPort]
+  const iface = binding?.interfaces[target.interfaceId]
+  return binding && iface
+    ? { addSsl: binding.options.addSsl, bridge: iface.addressInfo.bridge }
+    : null
 }
 
-export const hostFor = (
-  effects: T.Effects,
-  target: { packageId: string; hostId: string },
-) => sdk.host.get(effects, target).once()
+type ShareBinding = ReturnType<typeof findShareBinding>
+
+export const bridgeHost = (binding: ShareBinding, ssl: boolean) => {
+  if (!binding) return null
+  const addr = binding.bridge.filter({
+    kind: 'ipv4',
+    predicate: (h) => h.ssl === ssl,
+  }).hostnames[0]
+  if (addr?.port == null) return null
+
+  return {
+    hostname: addr.hostname,
+    port: addr.port,
+    // Passthrough does not guarantee a certificate for the mesh name.
+    usesMagicDns: ssl && binding.addSsl != null,
+  }
+}
+
+export const shareBindingFor = (effects: T.Effects, target: ExposureTarget) =>
+  sdk.host
+    .get(
+      effects,
+      { packageId: target.packageId, hostId: target.hostId },
+      (host) => findShareBinding(host, target),
+    )
+    .once()
+
+export const watchBridgeHost = (effects: T.Effects, share: Exposure) =>
+  sdk.host.get(
+    effects,
+    { packageId: share.packageId, hostId: share.hostId },
+    (host) => bridgeHost(findShareBinding(host, share), share.ssl),
+  )
+
+/** Null if both legs are available and neither is selected. */
+export const shareSsl = (
+  target: ExposureTarget,
+  binding: ShareBinding,
+  selected?: boolean,
+): boolean | null => {
+  if (target.packageId === 'start-os') return true
+  if (selected !== undefined) return selected
+  if (!bridgeHost(binding, true)) return false
+  return bridgeHost(binding, false) ? null : true
+}

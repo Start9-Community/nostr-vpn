@@ -113,6 +113,34 @@ device on your Nostr VPN network and from nowhere else — not from your local
 network, and not from the internet. To stop sharing it, use **Stop Sharing Over
 Nostr VPN** on that address.
 
+### Sharing over HTTPS
+
+Most services work as they are: the network already encrypts everything. Turn on
+**HTTPS** when you add the share if a service insists on a secure connection.
+
+When StartOS provides the certificate, the HTTPS address uses your server's
+Nostr VPN name, such as `https://home-server.nvpn`, instead of a number. For it
+to open without a warning:
+
+- The device must
+  [trust your server's Root CA](https://docs.start9.com/start-os/trust-ca.html).
+- Open it by that name, not by the server's mesh address.
+- Ask the network administrator to give each device a different name.
+
+A network administrator can change the name: select the server on the control
+panel's **Devices** tab, enter a new device name, and click **Save**. The HTTPS
+addresses update to match. If the name is removed, these shares pause until the
+server has a name again.
+
+If StartOS passes through a service's TLS connection, the share keeps the mesh
+IP address and the service's certificate requirements.
+
+### Reaching the StartOS dashboard
+
+You can share the StartOS dashboard the same way, from **System > StartOS UI**. It
+is always shared over HTTPS, because it only lets you log in over a secure
+connection.
+
 ## Using Nostr VPN
 
 ### Control panel
