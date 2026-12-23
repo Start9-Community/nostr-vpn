@@ -8,10 +8,12 @@ import {
   configPath,
   controlPanelPort,
   dataMount,
-  findControlPanelBackendPort,
   meshStatusPath,
   watchBridgeHost,
 } from './utils'
+
+// IPv4 mesh listeners cannot displace the IPv6 loopback backend.
+const controlPanelBackend = `[::1]:${controlPanelPort}`
 
 const commonEnv = {
   HOME: '/data/home',
@@ -26,9 +28,6 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
 async function buildDaemons({ effects }: { effects: T.Effects }) {
   const shared = (await exposures.read((e) => e.exposures).const(effects)) ?? []
-  const controlPanelBackendPort = findControlPanelBackendPort(
-    shared.map((e) => e.meshPort),
-  )
 
   const daemonSub = sdk.SubContainer.of(
     effects,
@@ -94,7 +93,7 @@ async function buildDaemons({ effects }: { effects: T.Effects }) {
       command: [
         '/usr/local/bin/nvpn-web',
         '--listen',
-        `127.0.0.1:${controlPanelBackendPort}`,
+        controlPanelBackend,
         '--behind-trusted-proxy',
         '--config',
         configPath,
@@ -108,11 +107,17 @@ async function buildDaemons({ effects }: { effects: T.Effects }) {
     },
     ready: {
       display: null,
-      fn: () =>
-        sdk.healthCheck.checkPortListening(effects, controlPanelBackendPort, {
-          successMessage: i18n('The control panel is ready'),
-          errorMessage: i18n('The control panel is not ready'),
-        }),
+      fn: (signal) =>
+        sdk.healthCheck.checkWebUrl(
+          effects,
+          `http://${controlPanelBackend}/api/health`,
+          {
+            accept: (response) => response.ok,
+            signal,
+            successMessage: i18n('The control panel is ready'),
+            errorMessage: i18n('The control panel is not ready'),
+          },
+        ),
     },
     requires: ['daemon'],
   })
@@ -123,7 +128,7 @@ async function buildDaemons({ effects }: { effects: T.Effects }) {
       command: [
         'socat',
         `TCP4-LISTEN:${controlPanelPort},so-bindtodevice=eth0,fork,reuseaddr`,
-        `TCP4:127.0.0.1:${controlPanelBackendPort}`,
+        `TCP6:${controlPanelBackend}`,
       ],
     },
     ready: {
@@ -180,7 +185,7 @@ async function buildDaemons({ effects }: { effects: T.Effects }) {
             'while :; do',
             '  until [ -e /sys/class/net/utun100 ]; do sleep 1; done',
             '  idx=$(cat /sys/class/net/utun100/ifindex)',
-            `  socat TCP-LISTEN:${e.meshPort},so-bindtodevice=utun100,fork,reuseaddr TCP:${addr.hostname}:${addr.port} &`,
+            `  socat TCP4-LISTEN:${e.meshPort},so-bindtodevice=utun100,fork,reuseaddr TCP4:${addr.hostname}:${addr.port} &`,
             '  sp=$!',
             '  while [ "$(cat /sys/class/net/utun100/ifindex 2>/dev/null)" = "$idx" ]; do sleep 5; done',
             '  kill $sp 2>/dev/null || true',

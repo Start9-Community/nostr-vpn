@@ -135,15 +135,13 @@ password from `store.json`, so an unauthenticated request is rejected before it
 reaches the container. Until that password is set the auth gate is `null` — which
 is why the package refuses to start without one.
 
-**`nvpn-web` listens on loopback only.** Its internal port is selected from the
-highest TCP port downward, excluding port 38080 and every configured mesh share.
-The selection re-runs whenever shares change; existing share ports are preserved.
-The proxy reaches it through a `socat` listener on port 38080 bound with
-`SO_BINDTODEVICE` to `eth0`, so it accepts only connections arriving over the LXC bridge. The daemon's
-`utun100` shares the container's network namespace, so a socket bound to eth0's
-address alone would still accept a packet a mesh peer routes to that address —
-for example through a node acting as an exit. `nvpn-web` runs with
-`--behind-trusted-proxy` because it must accept the proxy's `Host` header.
+**`nvpn-web` listens only on IPv6 loopback (`[::1]:38080`).** The IPv4 mesh
+listeners can use any share port without moving the backend or restarting the
+panel. The proxy reaches it through an IPv4 `socat` listener on port 38080 bound
+with `SO_BINDTODEVICE` to `eth0`; it accepts only connections arriving over the
+LXC bridge. The daemon's `utun100` shares the network namespace, so binding to
+eth0's address alone does not restrict ingress to eth0. `nvpn-web` runs with
+`--behind-trusted-proxy` to accept the proxy's `Host` header.
 
 ## Installation and First-Run Flow
 
