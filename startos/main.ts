@@ -9,7 +9,6 @@ import {
   controlPanelPort,
   dataMount,
   findControlPanelBackendPort,
-  hostFor,
   meshStatusPath,
 } from './utils'
 
@@ -130,15 +129,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
   // The url-v0 exports need this node's mesh address, which only the daemon
   // knows — and it reports a placeholder until the tunnel settles, so this polls
-  // rather than snapshotting once. Written in place so the host-side FileHelper
-  // watch keeps its inode.
+  // rather than snapshotting once. Renamed into place: a partial read ends the
+  // FileHelper watch that keeps the exports current.
   daemons = daemons.addDaemon('mesh-status' as never, {
     subcontainer: daemonSub,
     exec: {
       command: [
         'sh',
         '-c',
-        `while :; do /usr/local/bin/nvpn status --json --config ${configPath} > ${meshStatusPath} 2>/dev/null || true; sleep 15; done`,
+        `while :; do /usr/local/bin/nvpn status --json --config ${configPath} > ${meshStatusPath}.tmp 2>/dev/null && mv ${meshStatusPath}.tmp ${meshStatusPath}; sleep 15; done`,
       ],
       env: commonEnv,
     },
@@ -154,7 +153,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // utun100 when the first peer joins, which drops a device-bound socket — so the
   // supervisor re-execs socat whenever the interface index changes.
   for (const e of shared) {
-    const addr = bridgeHost(await hostFor(effects, e), e.internalPort, e.ssl)
+    const addr = await sdk.host
+      .get(effects, { packageId: e.packageId, hostId: e.hostId }, (host) =>
+        bridgeHost(host, e.internalPort, e.ssl),
+      )
+      .const()
     if (!addr) continue
 
     daemons = daemons.addDaemon(`share-${exposureId(e)}` as never, {

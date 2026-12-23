@@ -19,7 +19,7 @@ export const meshStatusPath = '/data/mesh-status.json'
 export const configPath = '/data/config/nvpn/config.toml'
 
 export const dataMount = sdk.Mounts.of().mountVolume({
-  volumeId: 'main',
+  volume: sdk.volumes.main,
   subpath: null,
   mountpoint: '/data',
   readonly: false,
@@ -51,3 +51,16 @@ export const hostFor = (
   effects: T.Effects,
   target: { packageId: string; hostId: string },
 ) => sdk.host.get(effects, target).once()
+
+/**
+ * Whether a share of this binding must use TLS, or null when the user may
+ * choose. The StartOS dashboard accepts logins only in a secure context.
+ */
+export const requiredSsl = (
+  host: utils.FilledHost | null,
+  target: { packageId: string; internalPort: number },
+): boolean | null => {
+  if (!bridgeHost(host, target.internalPort, true)) return false
+  if (!bridgeHost(host, target.internalPort, false)) return true
+  return target.packageId === 'start-os' ? true : null
+}

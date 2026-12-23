@@ -13,7 +13,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     controlPanelPort,
     {
       protocol: 'http',
-      addSsl: {
+      proxy: {
         auth: password
           ? {
               type: 'basic',

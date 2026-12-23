@@ -80,18 +80,21 @@ upstream's own config, and the package's state.
 | `/data/store.json`              | StartOS    | the package's own state                       |
 
 `config.toml` is passed to both binaries with `--config` and is owned entirely by
-the service. StartOS neither seeds nor rewrites it, and it is not modelled here.
+the service. StartOS neither seeds nor rewrites it; the package only reads this
+server's MagicDNS name from it.
 
 ## File Models
 
-Three models. `store.json` and `exposures.json` belong to the package;
-`mesh-status.json` is a read-only mirror of the daemon's own state.
+Four models. `store.json` and `exposures.json` belong to the package;
+`mesh-status.json` is a read-only mirror of the daemon's own state, and
+`config.toml` is `nvpn`'s own file, which the package only reads.
 
 | File               | Owner   | Contents                                                             |
 | ------------------ | ------- | -------------------------------------------------------------------- |
 | `store.json`       | StartOS | the control panel password                                           |
 | `exposures.json`   | StartOS | which service interfaces are shared over the mesh, and on which port |
 | `mesh-status.json` | `nvpn`  | `nvpn status --json`, re-written every 15s                           |
+| `config.toml`      | `nvpn`  | read for this server's own entry in `peer_aliases`                   |
 
 | Field                  | Seeded by                             | Rewritten by                              | Survives a hand edit |
 | ---------------------- | ------------------------------------- | ----------------------------------------- | -------------------- |
@@ -101,7 +104,11 @@ Three models. `store.json` and `exposures.json` belong to the package;
 rebuilds the forwarder set without a restart. `mesh-status.json` exists because
 the node's tunnel address is only known to the daemon, and the url-v0 exports
 need it on the host side; it is polled rather than snapshotted because `nvpn`
-reports a placeholder address until the tunnel settles.
+reports a placeholder address until the tunnel settles. Each poll is renamed into
+place, because the host-side watch ends on a partial read. `exposures.json`,
+`mesh-status.json` and `config.toml` are all watched by the url-v0 export, so a
+share, a new tunnel address or a renamed server updates the exported addresses
+on its own.
 
 The field is optional and starts unset, which is precisely what the critical
 install task keys off. Nothing writes it except the action, so a value edited by
@@ -163,9 +170,28 @@ the LAN, and not other containers on the bridge. `nvpn` tears down and recreates
 `utun100` when the first peer joins, which drops a device-bound socket, so each
 forwarder supervises its own interface index and re-execs when it changes.
 
-Shares target the interface's **plaintext** bridge port where it has one: the
-traffic is already encrypted end-to-end by the mesh, and no certificate names a
-tunnel address.
+A share is either plaintext or HTTPS:
+
+| Share     | Forwards to           | Exported at               | Certificate                   |
+| --------- | --------------------- | ------------------------- | ----------------------------- |
+| Plaintext | plaintext bridge port | the tunnel address        | none                          |
+| HTTPS     | SSL bridge port       | `<alias>.nvpn` (MagicDNS) | StartOS Root CA, for the name |
+
+The mesh already encrypts both. HTTPS exists for services that need a browser
+secure context. StartOS picks the certificate by the name the client asks for and
+issues one for an exported name, never for a tunnel address, so an HTTPS share
+opened by IP fails certificate validation. `<alias>` is this server's entry in
+`peer_aliases`; the network's admin distributes it in the roster and each peer
+resolves it with Nostr VPN's own MagicDNS. A peer that already has another device
+by that name sees a `-2` suffix instead, and StartOS does not answer to that name.
+An interface whose service serves only its own TLS is shared as HTTPS with the
+service's own certificate.
+
+The **StartOS dashboard** is always shared over HTTPS, on port 443 by default: its
+login page refuses to run outside a secure context. An interface with only one of
+the two bridge ports uses that one. Everything else defaults to plaintext, with an
+**HTTPS** toggle in the share form. An interface has one share at a time; sharing
+it again replaces the previous one.
 
 ## Actions
 
@@ -183,7 +209,9 @@ stored, it asks for confirmation before running; the first run does not.
 **Share Over Nostr VPN** (`expose-over-mesh`) and **Stop Sharing Over Nostr VPN**
 (`stop-sharing-over-mesh`) are `visibility: 'hidden'` — the platform surfaces
 them on the target service's URL list, not here. Both take the url-v0 table's
-metadata and edit `exposures.json`; neither is meaningful run by hand.
+metadata and edit `exposures.json`; neither is meaningful run by hand. Sharing over
+HTTPS fails while this server has no MagicDNS name, which is the case until the
+service has started once.
 
 ## Tasks
 
@@ -260,6 +288,7 @@ file_models:
   - store.json # controlPanelPassword
   - exposures.json # which interfaces are shared over the mesh
   - mesh-status.json # nvpn status --json, polled every 15s
+  - config.toml # nvpn's own, read-only: this server's MagicDNS name
 startos_managed_env_vars:
   - HOME
   - XDG_CONFIG_HOME

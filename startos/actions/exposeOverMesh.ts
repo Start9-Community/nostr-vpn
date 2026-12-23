@@ -1,8 +1,9 @@
 import { exposureId, exposures } from '../fileModels/exposures.json'
+import { magicDnsName, nvpnConfig } from '../fileModels/nvpnConfig.toml'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import { syncExportedUrls } from '../plugin/sync'
-import { bridgeHost, findIface, hostFor } from '../utils'
+import { bridgeHost, findIface, hostFor, requiredSsl } from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -27,8 +28,13 @@ export const exposeOverMesh = sdk.Action.withInput(
     visibility: 'hidden',
   }),
 
-  async ({ prefill }) =>
-    InputSpec.of({
+  async ({ effects, prefill }) => {
+    const target = (prefill as { urlPluginMetadata?: TableMetadata } | null)
+      ?.urlPluginMetadata
+    const host = target ? await hostFor(effects, target) : null
+    const required = target ? requiredSsl(host, target) : null
+
+    return InputSpec.of({
       urlPluginMetadata: Value.hidden<TableMetadata>(),
       meshPort: Value.number({
         name: i18n('Port'),
@@ -37,8 +43,12 @@ export const exposeOverMesh = sdk.Action.withInput(
         ),
         required: true,
         default:
-          (prefill as { urlPluginMetadata?: TableMetadata } | null)
-            ?.urlPluginMetadata?.internalPort ?? null,
+          (required && target
+            ? host?.bindings[target.internalPort]?.options.addSsl
+                ?.preferredExternalPort
+            : null) ??
+          target?.internalPort ??
+          null,
         min: 1,
         max: 65535,
         integer: true,
@@ -47,7 +57,15 @@ export const exposeOverMesh = sdk.Action.withInput(
         placeholder: null,
         immutable: false,
       }),
-    }),
+      https: Value.toggle({
+        name: i18n('HTTPS'),
+        description: i18n(
+          'Share at this server’s Nostr VPN name, with a certificate from your server’s Root CA. Your other devices must trust that Root CA. Turn this on for a service that only works over a secure connection.',
+        ),
+        default: false,
+      }),
+    }).filter({ https: required === null }, true)
+  },
 
   async () => null,
 
@@ -57,11 +75,15 @@ export const exposeOverMesh = sdk.Action.withInput(
     if (!findIface(host, target.interfaceId))
       throw new Error(i18n('That interface no longer exists.'))
 
-    // Raw TCP forwarding preserves whatever the target speaks; prefer its
-    // plaintext bridge port, since no certificate names a mesh address.
-    const ssl = !bridgeHost(host, target.internalPort, false)
+    const ssl = requiredSsl(host, target) ?? input.https ?? false
     if (!bridgeHost(host, target.internalPort, ssl))
       throw new Error(i18n('That interface is not reachable from this server.'))
+    if (ssl && !(await nvpnConfig.read(magicDnsName).once()))
+      throw new Error(
+        i18n(
+          'This server has no Nostr VPN name yet. Start Nostr VPN, name this server on the Devices tab of its control panel, then try again.',
+        ),
+      )
 
     const current = (await exposures.read((e) => e.exposures).once()) ?? []
     const id = exposureId(target)
