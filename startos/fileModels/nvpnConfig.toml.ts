@@ -1,5 +1,6 @@
 import { FileHelper, z } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
+import { configSubpath } from '../utils'
 
 const shape = z.looseObject({
   nostr: z
@@ -11,7 +12,7 @@ const shape = z.looseObject({
 
 /** Owned and written by `nvpn`. The package only reads it. */
 export const nvpnConfig = FileHelper.toml(
-  { base: sdk.volumes.main, subpath: 'config/nvpn/config.toml' },
+  { base: sdk.volumes.main, subpath: configSubpath },
   shape,
 )
 

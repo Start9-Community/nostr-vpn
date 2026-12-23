@@ -1,15 +1,16 @@
-import { Daemons } from '@start9labs/start-sdk'
+import { Daemons, utils, type T } from '@start9labs/start-sdk'
 import { exposureId, exposures } from './fileModels/exposures.json'
+import { magicDnsName, nvpnConfig } from './fileModels/nvpnConfig.toml'
 import { i18n } from './i18n'
 import { manifest } from './manifest'
 import { sdk } from './sdk'
 import {
-  bridgeHost,
   configPath,
   controlPanelPort,
   dataMount,
   findControlPanelBackendPort,
   meshStatusPath,
+  watchBridgeHost,
 } from './utils'
 
 const commonEnv = {
@@ -20,9 +21,10 @@ const commonEnv = {
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Nostr VPN'))
+  return sdk.Daemons.dynamic(effects, buildDaemons)
+})
 
-  // Reactive: sharing or unsharing a service rewrites this list, which re-runs
-  // main and rebuilds the forwarder set.
+async function buildDaemons({ effects }: { effects: T.Effects }) {
   const shared = (await exposures.read((e) => e.exposures).const(effects)) ?? []
   const controlPanelBackendPort = findControlPanelBackendPort(
     shared.map((e) => e.meshPort),
@@ -39,6 +41,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
     { imageId: 'app' },
     dataMount,
     'nostr-vpn-control-panel',
+  )
+  // The control panel seeds a missing alias at startup.
+  const sharesSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'app' },
+    null,
+    'nostr-vpn-shares',
   )
 
   let daemons: Daemons<typeof manifest, string> = sdk.Daemons.of(effects)
@@ -148,20 +157,20 @@ export const main = sdk.setupMain(async ({ effects }) => {
     requires: ['daemon'],
   })
 
+  const hasMagicDnsName = utils.once(() =>
+    nvpnConfig.read((config) => !!magicDnsName(config)).const(effects),
+  )
+
   // One forwarder per shared service, bound to the mesh device so the service is
   // reachable from mesh peers and from nowhere else. nvpn tears down and recreates
   // utun100 when the first peer joins, which drops a device-bound socket — so the
   // supervisor re-execs socat whenever the interface index changes.
   for (const e of shared) {
-    const addr = await sdk.host
-      .get(effects, { packageId: e.packageId, hostId: e.hostId }, (host) =>
-        bridgeHost(host, e.internalPort, e.ssl),
-      )
-      .const()
-    if (!addr) continue
+    const addr = await watchBridgeHost(effects, e).const()
+    if (!addr || (addr.usesMagicDns && !(await hasMagicDnsName()))) continue
 
     daemons = daemons.addDaemon(`share-${exposureId(e)}` as never, {
-      subcontainer: daemonSub,
+      subcontainer: sharesSub,
       exec: {
         command: [
           'sh',
@@ -192,4 +201,4 @@ export const main = sdk.setupMain(async ({ effects }) => {
   }
 
   return daemons
-})
+}

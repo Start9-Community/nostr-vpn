@@ -118,16 +118,22 @@ Nostr VPN** on that address.
 Most services work as they are: the network already encrypts everything. Turn on
 **HTTPS** when you add the share if a service insists on a secure connection.
 
-An HTTPS address uses your server's name on the network, such as
-`https://home-server.nvpn`, instead of a number. For it to open without a warning:
+When StartOS provides the certificate, the HTTPS address uses your server's
+Nostr VPN name, such as `https://home-server.nvpn`, instead of a number. For it
+to open without a warning:
 
 - The device must
   [trust your server's Root CA](https://docs.start9.com/start-os/trust-ca.html).
 - Open it by that name, not by the server's mesh address.
-- Give each device on your network a different name.
+- Ask the network administrator to give each device a different name.
 
-To change the name, select your server on the control panel's **Devices** tab,
-enter a new device name and click **Save**. The addresses you share update to match.
+A network administrator can change the name: select the server on the control
+panel's **Devices** tab, enter a new device name, and click **Save**. The HTTPS
+addresses update to match. If the name is removed, these shares pause until the
+server has a name again.
+
+If StartOS passes through a service's TLS connection, the share keeps the mesh
+IP address and the service's certificate requirements.
 
 ### Reaching the StartOS dashboard
 

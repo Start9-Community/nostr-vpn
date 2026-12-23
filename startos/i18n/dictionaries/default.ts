@@ -46,7 +46,7 @@ const dict = {
   'The current control panel password stops working immediately, and anyone signed in with it is locked out. The new password is shown only once.': 30,
   HTTPS: 31,
   'Share at this server’s Nostr VPN name, with a certificate from your server’s Root CA. Your other devices must trust that Root CA. Turn this on for a service that only works over a secure connection.': 32,
-  'This server has no Nostr VPN name yet. Start Nostr VPN, name this server on the Devices tab of its control panel, then try again.': 33,
+  'This server has no Nostr VPN name yet. Start Nostr VPN and ask the network administrator to name this server on the Devices tab.': 33,
 } as const
 
 /**

@@ -56,10 +56,11 @@ control panel as two separate daemons rather than one process.
 | ------------------------- | -------------------------------------------------- |
 | `nostr-vpn-daemon`        | the `daemon` mesh process — the one to `attach` to |
 | `nostr-vpn-control-panel` | the `control-panel` web process and its listener   |
+| `nostr-vpn-shares`        | the mesh share forwarders, when present            |
 
-Both subcontainers mount the same `main` volume, which is how the panel reads the
-daemon's state. A `prepare-data` oneshot runs as root before either daemon and
-creates the home and config directories.
+The daemon and control panel mount the same `main` volume, which is how the panel
+reads the daemon's state. A `prepare-data` oneshot runs as root before either
+starts and creates the home and config directories.
 
 **The manifest sets `virtualNetworking: true`, and the data plane depends on
 it.** That is what mounts `/dev/net/tun`, which `nvpn` needs to create its
@@ -163,35 +164,34 @@ appears on every other installed service's URL list — the same place Tor's oni
 addresses are offered. Sharing a service publishes it to the mesh only; nothing
 reaches the internet.
 
-Each share adds one `socat` forwarder inside the daemon subcontainer, from a
+Each share adds one `socat` forwarder in the shares subcontainer, from a
 port on the mesh to the target's LXC-bridge address. The listener is bound with
 `SO_BINDTODEVICE` to `utun100`, so it answers mesh peers and nothing else — not
 the LAN, and not other containers on the bridge. `nvpn` tears down and recreates
 `utun100` when the first peer joins, which drops a device-bound socket, so each
 forwarder supervises its own interface index and re-execs when it changes.
 
-A share is either plaintext or HTTPS:
+| Share           | Forwards to           | Exported at              | Certificate                   |
+| --------------- | --------------------- | ------------------------ | ----------------------------- |
+| Plaintext       | plaintext bridge port | the tunnel address       | none                          |
+| HTTPS (StartOS) | SSL bridge port       | `<alias>.nvpn` (MagicDNS) | StartOS Root CA, for the name |
+| TLS passthrough | SSL bridge port       | the tunnel address       | the service's own             |
 
-| Share     | Forwards to           | Exported at               | Certificate                   |
-| --------- | --------------------- | ------------------------- | ----------------------------- |
-| Plaintext | plaintext bridge port | the tunnel address        | none                          |
-| HTTPS     | SSL bridge port       | `<alias>.nvpn` (MagicDNS) | StartOS Root CA, for the name |
+The mesh encrypts all three. StartOS-terminated HTTPS provides a browser secure
+context. StartOS issues a certificate for the exported name, not the tunnel
+address. `<alias>` is this server's entry in `peer_aliases`; the network's admin
+distributes it in the roster and each peer resolves it using MagicDNS. Peers with
+a different device by that name may add a numeric suffix; StartOS does not answer
+for that name. A StartOS-terminated share pauses while this server has no alias.
 
-The mesh already encrypts both. HTTPS exists for services that need a browser
-secure context. StartOS picks the certificate by the name the client asks for and
-issues one for an exported name, never for a tunnel address, so an HTTPS share
-opened by IP fails certificate validation. `<alias>` is this server's entry in
-`peer_aliases`; the network's admin distributes it in the roster and each peer
-resolves it with Nostr VPN's own MagicDNS. A peer that already has another device
-by that name sees a `-2` suffix instead, and StartOS does not answer to that name.
-An interface whose service serves only its own TLS is shared as HTTPS with the
-service's own certificate.
+New **StartOS dashboard** shares use HTTPS, on port 443 by default: the login page
+requires a secure context. An interface with only one bridge leg uses it. Other
+interfaces default to plaintext and offer an **HTTPS** toggle.
 
-The **StartOS dashboard** is always shared over HTTPS, on port 443 by default: its
-login page refuses to run outside a secure context. An interface with only one of
-the two bridge ports uses that one. Everything else defaults to plaintext, with an
-**HTTPS** toggle in the share form. An interface has one share at a time; sharing
-it again replaces the previous one.
+A share follows changes to the assigned bridge port of its selected interface.
+It pauses if the interface or selected leg leaves the original binding, rather
+than forwarding to a replacement. Sharing the interface again replaces its
+previous share, including after a move to another binding.
 
 ## Actions
 
@@ -209,9 +209,9 @@ stored, it asks for confirmation before running; the first run does not.
 **Share Over Nostr VPN** (`expose-over-mesh`) and **Stop Sharing Over Nostr VPN**
 (`stop-sharing-over-mesh`) are `visibility: 'hidden'` — the platform surfaces
 them on the target service's URL list, not here. Both take the url-v0 table's
-metadata and edit `exposures.json`; neither is meaningful run by hand. Sharing over
-HTTPS fails while this server has no MagicDNS name, which is the case until the
-service has started once.
+metadata and edit `exposures.json`; neither is meaningful run by hand. The init
+watcher publishes the resulting address list. A share that uses StartOS's TLS
+wrapper requires this server to have a MagicDNS name.
 
 ## Tasks
 
@@ -280,6 +280,7 @@ architectures:
 subcontainers:
   - nostr-vpn-daemon # the mesh daemon
   - nostr-vpn-control-panel # the web panel
+  - nostr-vpn-shares # the mesh share forwarders
 volumes:
   main: /data
 plugins:

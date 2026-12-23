@@ -1,30 +1,27 @@
+import { utils } from '@start9labs/start-sdk'
+import { stopSharingOverMesh } from '../actions/stopSharingOverMesh'
 import { exposures } from '../fileModels/exposures.json'
 import { meshStatus } from '../fileModels/meshStatus.json'
 import { magicDnsName, nvpnConfig } from '../fileModels/nvpnConfig.toml'
-import { stopSharingOverMesh } from '../actions/stopSharingOverMesh'
 import { sdk } from '../sdk'
-import { findIface } from '../utils'
+import { watchBridgeHost } from '../utils'
 
-// Mirrors the shared set into the StartOS url-v0 table. Kept free of any import
-// from `./register` so both actions can call it without an import cycle.
 export const syncExportedUrls = sdk.plugin.url.setupExportedUrls(
   async ({ effects }) => {
     const tunnelIp = (
       await meshStatus.read((s) => s.tunnel_ip).const(effects)
     )?.split('/')[0]
     if (!tunnelIp) return
-    const name = await nvpnConfig.read(magicDnsName).const(effects)
+    const meshName = utils.once(() =>
+      nvpnConfig.read(magicDnsName).const(effects),
+    )
 
     for (const e of (await exposures.read((x) => x.exposures).const(effects)) ??
       []) {
-      const exported = await sdk.host
-        .get(
-          effects,
-          { packageId: e.packageId, hostId: e.hostId },
-          (host) => !!findIface(host, e.interfaceId),
-        )
-        .const()
-      if (!exported) continue
+      const addr = await watchBridgeHost(effects, e).const()
+      if (!addr) continue
+      const hostname = addr.usesMagicDns ? await meshName() : tunnelIp
+      if (!hostname) continue
 
       await sdk.plugin.url
         .exportUrl(effects, {
@@ -34,9 +31,7 @@ export const syncExportedUrls = sdk.plugin.url.setupExportedUrls(
             internalPort: e.internalPort,
             ssl: e.ssl,
             public: false,
-            // StartOS serves a certificate for an exported name, never for a
-            // tunnel address.
-            hostname: (e.ssl && name) || tunnelIp,
+            hostname,
             port: e.meshPort,
             info: null,
           },

@@ -74,6 +74,5 @@ verified, tried, and decided belongs in the commit message and the PR body.
   `FileHelper` watch ends for good, so url-v0 exports go stale until the next
   `package rebuild`.
 
-- **An HTTPS share exports the MagicDNS name, never the tunnel address.** StartOS
-  registers the exported name as an SNI host on the target's SSL port, and that
-  export is what makes the certificate exist.
+- **A share using StartOS's TLS wrapper requires a MagicDNS name.** StartOS
+  registers the exported name on the target's SSL port and issues its certificate.

@@ -35,7 +35,7 @@ export default {
     30: 'La contraseña actual del panel de control deja de funcionar de inmediato, y cualquiera que haya iniciado sesión con ella pierde el acceso. La nueva contraseña se muestra una sola vez.',
     31: 'HTTPS',
     32: 'Comparte en el nombre de Nostr VPN de este servidor, con un certificado de la CA raíz de tu servidor. Tus otros dispositivos deben confiar en esa CA raíz. Actívalo para un servicio que solo funciona con una conexión segura.',
-    33: 'Este servidor aún no tiene un nombre de Nostr VPN. Inicia Nostr VPN, ponle un nombre a este servidor en la pestaña Devices de su panel de control e inténtalo de nuevo.',
+    33: 'Este servidor aún no tiene un nombre de Nostr VPN. Inicia Nostr VPN y pide al administrador de la red que le asigne un nombre en la pestaña Devices.',
   },
   de_DE: {
     0: 'Nostr VPN wird gestartet',
@@ -71,7 +71,7 @@ export default {
     30: 'Das aktuelle Passwort der Steuerungskonsole funktioniert sofort nicht mehr, und wer damit angemeldet ist, wird ausgesperrt. Das neue Passwort wird nur einmal angezeigt.',
     31: 'HTTPS',
     32: 'Gibt den Dienst unter dem Nostr-VPN-Namen dieses Servers frei, mit einem Zertifikat der Root-CA deines Servers. Deine anderen Geräte müssen dieser Root-CA vertrauen. Aktiviere dies für einen Dienst, der nur über eine sichere Verbindung funktioniert.',
-    33: 'Dieser Server hat noch keinen Nostr-VPN-Namen. Starte Nostr VPN, benenne diesen Server im Tab „Devices“ der Steuerungskonsole und versuche es erneut.',
+    33: 'Dieser Server hat noch keinen Nostr-VPN-Namen. Starte Nostr VPN und bitte den Netzwerkadministrator, diesen Server im Tab „Devices“ zu benennen.',
   },
   pl_PL: {
     0: 'Uruchamianie Nostr VPN',
@@ -107,7 +107,7 @@ export default {
     30: 'Obecne hasło panelu sterowania natychmiast przestaje działać, a każdy, kto jest nim zalogowany, traci dostęp. Nowe hasło jest wyświetlane tylko raz.',
     31: 'HTTPS',
     32: 'Udostępnia pod nazwą Nostr VPN tego serwera, z certyfikatem wystawionym przez Root CA Twojego serwera. Pozostałe urządzenia muszą ufać temu Root CA. Włącz dla usługi, która działa tylko przez bezpieczne połączenie.',
-    33: 'Ten serwer nie ma jeszcze nazwy w Nostr VPN. Uruchom Nostr VPN, nazwij ten serwer na karcie Devices w jego panelu sterowania i spróbuj ponownie.',
+    33: 'Ten serwer nie ma jeszcze nazwy w Nostr VPN. Uruchom Nostr VPN i poproś administratora sieci o nadanie temu serwerowi nazwy na karcie Devices.',
   },
   fr_FR: {
     0: 'Démarrage de Nostr VPN',
@@ -143,6 +143,6 @@ export default {
     30: 'Le mot de passe actuel du panneau de configuration cesse immédiatement de fonctionner, et toute personne connectée avec lui perd l’accès. Le nouveau mot de passe n’est affiché qu’une seule fois.',
     31: 'HTTPS',
     32: 'Partage sous le nom Nostr VPN de ce serveur, avec un certificat de l’autorité racine de votre serveur. Vos autres appareils doivent faire confiance à cette autorité racine. Activez cette option pour un service qui ne fonctionne qu’avec une connexion sécurisée.',
-    33: 'Ce serveur n’a pas encore de nom Nostr VPN. Démarrez Nostr VPN, nommez ce serveur dans l’onglet Devices de son panneau de configuration, puis réessayez.',
+    33: 'Ce serveur n’a pas encore de nom Nostr VPN. Démarrez Nostr VPN et demandez à l’administrateur du réseau de nommer ce serveur dans l’onglet Devices.',
   },
 } satisfies Record<string, LangDict>

@@ -1,22 +1,9 @@
+import type { T } from '@start9labs/start-sdk'
 import { exposureId, exposures } from '../fileModels/exposures.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { syncExportedUrls } from '../plugin/sync'
 
 const { InputSpec, Value } = sdk
-
-// The remove control hands back the same PluginHostnameInfo we exported.
-type TableMetadata = {
-  interfaceId: string
-  packageId: string
-  hostId: string
-  internalPort: number
-  ssl: boolean
-  public: boolean
-  hostname: string
-  port: number | null
-  info: unknown
-}
 
 export const stopSharingOverMesh = sdk.Action.withInput(
   'stop-sharing-over-mesh',
@@ -33,19 +20,20 @@ export const stopSharingOverMesh = sdk.Action.withInput(
   }),
 
   async () =>
-    InputSpec.of({ urlPluginMetadata: Value.hidden<TableMetadata>() }),
+    InputSpec.of({ urlPluginMetadata: Value.hidden<T.PluginHostnameInfo>() }),
 
   async () => null,
 
   async ({ effects, input }) => {
     const id = exposureId(input.urlPluginMetadata)
-    const current = (await exposures.read((e) => e.exposures).once()) ?? []
-
-    await exposures.merge(effects, {
-      exposures: current.filter((e) => exposureId(e) !== id),
-    })
-
-    await syncExportedUrls(effects)
+    await exposures.update(
+      effects,
+      (state) =>
+        state && {
+          ...state,
+          exposures: state.exposures.filter((e) => exposureId(e) !== id),
+        },
+    )
 
     return {
       version: '1' as const,
