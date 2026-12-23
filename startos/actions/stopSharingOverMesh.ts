@@ -20,7 +20,11 @@ export const stopSharingOverMesh = sdk.Action.withInput(
   }),
 
   async () =>
-    InputSpec.of({ urlPluginMetadata: Value.hidden<T.PluginHostnameInfo>() }),
+    InputSpec.of({
+      urlPluginMetadata: Value.hidden<
+        T.PluginHostnameInfo & { interfaceId: string }
+      >(),
+    }),
 
   async () => null,
 

@@ -171,11 +171,11 @@ the LAN, and not other containers on the bridge. `nvpn` tears down and recreates
 `utun100` when the first peer joins, which drops a device-bound socket, so each
 forwarder supervises its own interface index and re-execs when it changes.
 
-| Share           | Forwards to           | Exported at              | Certificate                   |
-| --------------- | --------------------- | ------------------------ | ----------------------------- |
-| Plaintext       | plaintext bridge port | the tunnel address       | none                          |
+| Share           | Forwards to           | Exported at               | Certificate                   |
+| --------------- | --------------------- | ------------------------- | ----------------------------- |
+| Plaintext       | plaintext bridge port | the tunnel address        | none                          |
 | HTTPS (StartOS) | SSL bridge port       | `<alias>.nvpn` (MagicDNS) | StartOS Root CA, for the name |
-| TLS passthrough | SSL bridge port       | the tunnel address       | the service's own             |
+| TLS passthrough | SSL bridge port       | the tunnel address        | the service's own             |
 
 The mesh encrypts all three. StartOS-terminated HTTPS provides a browser secure
 context. StartOS issues a certificate for the exported name, not the tunnel

@@ -42,7 +42,8 @@ async function buildDaemons({ effects }: { effects: T.Effects }) {
     dataMount,
     'nostr-vpn-control-panel',
   )
-  // The control panel seeds a missing alias at startup.
+  // Kept apart from the control panel, which seeds a missing alias whenever it
+  // starts: a changed share set must not restart it.
   const sharesSub = sdk.SubContainer.of(
     effects,
     { imageId: 'app' },
